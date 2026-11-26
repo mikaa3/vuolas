@@ -28,6 +28,8 @@ let seriesCache = null;
 let colorMode = "pct";
 let animEnabled = true;
 let showLakes = true;
+let showCatchments = false;
+let catchmentsLoaded = false;
 let currentPctMatch = 50;
 let currentQExpr = 10;
 
@@ -169,6 +171,118 @@ function softenBasemapRoads() {
       }
     }
   }
+}
+
+function buildBasinPctMatchExpr() {
+  if (!flowData?.stations) return 50;
+  const sums = new Map();
+  for (const s of Object.values(flowData.stations)) {
+    if (!s.basin) continue;
+    const cur = sums.get(s.basin) || { sum: 0, n: 0 };
+    cur.sum += Number(s.pct) || 50;
+    cur.n += 1;
+    sums.set(s.basin, cur);
+  }
+  if (!sums.size) return 50;
+  const expr = ["match", ["get", "basin"]];
+  for (const [bName, v] of sums.entries()) {
+    expr.push(bName, Math.round(v.sum / v.n));
+  }
+  expr.push(50);
+  return expr;
+}
+
+function getCatchmentFillColorExpr(mode) {
+  if (mode === "none") return "#38bdf8";
+  return [
+    "interpolate",
+    ["linear"],
+    buildBasinPctMatchExpr(),
+    15, "#f59e0b",
+    35, "#eab308",
+    50, "#22d3ee",
+    75, "#3b82f6",
+    90, "#c084fc",
+  ];
+}
+
+async function ensureCatchmentsLayer() {
+  if (catchmentsLoaded || !map.getLayer("rivers-glow")) return;
+  catchmentsLoaded = true;
+
+  const [polyResp, lblResp] = await Promise.all([
+    fetch(`${TILES_BASE}/catchments.geojson`),
+    fetch(`${TILES_BASE}/catchment_labels.geojson`),
+  ]);
+  const [polyGeo, lblGeo] = await Promise.all([polyResp.json(), lblResp.json()]);
+
+  map.addSource("finland-catchments", { type: "geojson", data: polyGeo });
+  map.addSource("finland-catchment-labels", { type: "geojson", data: lblGeo });
+
+  const defaultFont =
+    map.getStyle()?.layers?.find((l) => l.type === "symbol" && l.layout?.["text-font"])?.layout["text-font"] || [
+      "Noto Sans Regular",
+    ];
+
+  map.addLayer(
+    {
+      id: "catchments-fill",
+      type: "fill",
+      source: "finland-catchments",
+      layout: { visibility: showCatchments ? "visible" : "none" },
+      paint: {
+        "fill-color": getCatchmentFillColorExpr(colorMode),
+        "fill-opacity": colorMode === "none" ? 0.03 : 0.085,
+      },
+    },
+    "rivers-glow"
+  );
+
+  map.addLayer(
+    {
+      id: "catchments-line",
+      type: "line",
+      source: "finland-catchments",
+      layout: {
+        visibility: showCatchments ? "visible" : "none",
+        "line-join": "round",
+      },
+      paint: {
+        "line-color": "#94a3b8",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.9, 8, 1.6],
+        "line-dasharray": [3, 2],
+        "line-opacity": 0.52,
+      },
+    },
+    "rivers-glow"
+  );
+
+  map.addLayer({
+    id: "catchments-label",
+    type: "symbol",
+    source: "finland-catchment-labels",
+    filter: ["step", ["zoom"], [">=", ["get", "area_km2"], 2500], 6.5, true],
+    layout: {
+      visibility: showCatchments ? "visible" : "none",
+      "text-field": [
+        "concat",
+        ["get", "basin"],
+        "\n",
+        ["number-format", ["get", "area_km2"], { "max-fraction-digits": 0 }],
+        " km²",
+      ],
+      "text-font": defaultFont,
+      "text-size": ["interpolate", ["linear"], ["zoom"], 4.5, 10, 8, 12],
+      "text-max-width": 10,
+      "text-allow-overlap": false,
+    },
+    paint: {
+      "text-color": "#cbd5e1",
+      "text-halo-color": "rgba(6, 10, 16, 0.92)",
+      "text-halo-width": 1.6,
+      "text-opacity": 0.88,
+    },
+  });
 }
 
 // --- 60 FPS Canvas Downstream Flow Comet Engine ---
@@ -563,6 +677,10 @@ function setupUIControls() {
       }
       map.setPaintProperty("stations-circle", "circle-color", getStationColorExpr(mode));
     }
+    if (map.getLayer("catchments-fill")) {
+      map.setPaintProperty("catchments-fill", "fill-color", getCatchmentFillColorExpr(mode));
+      map.setPaintProperty("catchments-fill", "fill-opacity", mode === "none" ? 0.03 : 0.085);
+    }
     if (animEnabled) rebuildFlowPaths();
   }
 
@@ -592,6 +710,17 @@ function setupUIControls() {
       map.once("idle", () => {
         if (animEnabled) rebuildFlowPaths();
       });
+    }
+  });
+
+  document.getElementById("toggle-catchments").addEventListener("change", async (e) => {
+    showCatchments = e.target.checked;
+    if (showCatchments && !catchmentsLoaded) {
+      await ensureCatchmentsLayer();
+    }
+    const vis = showCatchments ? "visible" : "none";
+    for (const id of ["catchments-fill", "catchments-line", "catchments-label"]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
     }
   });
 
