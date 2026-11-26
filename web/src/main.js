@@ -194,8 +194,8 @@ async function ensureCatchmentsLayer() {
       },
       paint: {
         "line-color": "#ef4444",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.85, 8, 1.35],
-        "line-opacity": 0.72,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.75, 8, 1.15],
+        "line-opacity": 0.24,
       },
     },
     "rivers-glow"
