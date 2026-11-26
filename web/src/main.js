@@ -27,6 +27,7 @@ let flowData = null;
 let seriesCache = null;
 let colorMode = "pct";
 let animEnabled = true;
+let showRivers = true;
 let showLakes = true;
 let showCatchments = false;
 let catchmentsLoaded = false;
@@ -235,7 +236,7 @@ function extractCoordLines(geom) {
 }
 
 function rebuildFlowPaths() {
-  if (!animEnabled || !flowData || !map.getLayer("rivers-base")) {
+  if (!animEnabled || !flowData || !map.getLayer("rivers-base") || (!showRivers && !showLakes)) {
     flowPaths = [];
     ctx.clearRect(0, 0, flowCanvas.clientWidth, flowCanvas.clientHeight);
     return;
@@ -252,7 +253,9 @@ function rebuildFlowPaths() {
     const p = f.properties;
     const area = Number(p.area_km2) || 10;
     if (area < minArea) continue;
-    if (!showLakes && Number(p.is_lake) === 1) continue;
+    const isLake = Number(p.is_lake) === 1;
+    if (!showLakes && isLake) continue;
+    if (!showRivers && !isLake) continue;
 
     const lines = extractCoordLines(f.geometry);
     const st = flowData.stations[String(p.station_id)];
@@ -588,7 +591,11 @@ function setupUIControls() {
           ? ["case", ["==", ["get", "is_lake"], 1], 0.62, 0.85]
           : ["case", ["==", ["get", "is_lake"], 1], 0.62, ["==", ["get", "is_measured"], 1], 0.92, 0.68]
       );
-      map.setLayoutProperty("rivers-glow", "visibility", mode === "none" ? "none" : "visible");
+      map.setLayoutProperty(
+        "rivers-glow",
+        "visibility",
+        mode === "none" || !showRivers ? "none" : "visible"
+      );
       if (mode !== "none") {
         map.setPaintProperty("rivers-glow", "line-color", expr);
       }
@@ -597,9 +604,43 @@ function setupUIControls() {
     if (animEnabled) rebuildFlowPaths();
   }
 
+  function syncRiverVisibility() {
+    if (!map.getLayer("rivers-base")) return;
+    if (!showRivers && !showLakes) {
+      map.setLayoutProperty("rivers-base", "visibility", "none");
+    } else {
+      map.setLayoutProperty("rivers-base", "visibility", "visible");
+      const filter =
+        showRivers && showLakes
+          ? ["all"]
+          : showRivers
+          ? ["==", ["get", "is_lake"], 0]
+          : ["==", ["get", "is_lake"], 1];
+      map.setFilter("rivers-base", filter);
+    }
+    map.setLayoutProperty(
+      "rivers-glow",
+      "visibility",
+      showRivers && colorMode !== "none" ? "visible" : "none"
+    );
+    if (!showRivers && !showLakes) {
+      flowPaths = [];
+      ctx.clearRect(0, 0, flowCanvas.clientWidth, flowCanvas.clientHeight);
+    } else {
+      map.once("idle", () => {
+        if (animEnabled) rebuildFlowPaths();
+      });
+    }
+  }
+
   btnPct.addEventListener("click", () => applyMode("pct"));
   btnAbs.addEventListener("click", () => applyMode("abs"));
   btnNone.addEventListener("click", () => applyMode("none"));
+
+  document.getElementById("toggle-rivers").addEventListener("change", (e) => {
+    showRivers = e.target.checked;
+    syncRiverVisibility();
+  });
 
   document.getElementById("toggle-anim").addEventListener("change", (e) => {
     animEnabled = e.target.checked;
@@ -618,12 +659,7 @@ function setupUIControls() {
 
   document.getElementById("toggle-lakes").addEventListener("change", (e) => {
     showLakes = e.target.checked;
-    if (map.getLayer("rivers-base")) {
-      map.setFilter("rivers-base", showLakes ? ["all"] : ["==", ["get", "is_lake"], 0]);
-      map.once("idle", () => {
-        if (animEnabled) rebuildFlowPaths();
-      });
-    }
+    syncRiverVisibility();
   });
 
   document.getElementById("toggle-catchments").addEventListener("change", async (e) => {
