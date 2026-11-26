@@ -208,7 +208,6 @@ function getCatchmentFillColorExpr(mode) {
 
 async function ensureCatchmentsLayer() {
   if (catchmentsLoaded || !map.getLayer("rivers-glow")) return;
-  catchmentsLoaded = true;
 
   const [polyResp, lblResp] = await Promise.all([
     fetch(`${TILES_BASE}/catchments.geojson`),
@@ -216,8 +215,12 @@ async function ensureCatchmentsLayer() {
   ]);
   const [polyGeo, lblGeo] = await Promise.all([polyResp.json(), lblResp.json()]);
 
-  map.addSource("finland-catchments", { type: "geojson", data: polyGeo });
-  map.addSource("finland-catchment-labels", { type: "geojson", data: lblGeo });
+  if (!map.getSource("finland-catchments")) {
+    map.addSource("finland-catchments", { type: "geojson", data: polyGeo });
+  }
+  if (!map.getSource("finland-catchment-labels")) {
+    map.addSource("finland-catchment-labels", { type: "geojson", data: lblGeo });
+  }
 
   const defaultFont =
     map.getStyle()?.layers?.find((l) => l.type === "symbol" && l.layout?.["text-font"])?.layout["text-font"] || [
@@ -232,7 +235,7 @@ async function ensureCatchmentsLayer() {
       layout: { visibility: showCatchments ? "visible" : "none" },
       paint: {
         "fill-color": getCatchmentFillColorExpr(colorMode),
-        "fill-opacity": colorMode === "none" ? 0.03 : 0.085,
+        "fill-opacity": colorMode === "none" ? 0.04 : 0.1,
       },
     },
     "rivers-glow"
@@ -248,10 +251,10 @@ async function ensureCatchmentsLayer() {
         "line-join": "round",
       },
       paint: {
-        "line-color": "#94a3b8",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.9, 8, 1.6],
+        "line-color": "#7dd3fc",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 4, 1.1, 8, 1.9],
         "line-dasharray": [3, 2],
-        "line-opacity": 0.52,
+        "line-opacity": 0.65,
       },
     },
     "rivers-glow"
@@ -272,17 +275,19 @@ async function ensureCatchmentsLayer() {
         " km²",
       ],
       "text-font": defaultFont,
-      "text-size": ["interpolate", ["linear"], ["zoom"], 4.5, 10, 8, 12],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 4.5, 10.5, 8, 12.5],
       "text-max-width": 10,
       "text-allow-overlap": false,
     },
     paint: {
-      "text-color": "#cbd5e1",
-      "text-halo-color": "rgba(6, 10, 16, 0.92)",
-      "text-halo-width": 1.6,
-      "text-opacity": 0.88,
+      "text-color": "#e2e8f0",
+      "text-halo-color": "rgba(6, 10, 16, 0.94)",
+      "text-halo-width": 1.8,
+      "text-opacity": 0.92,
     },
   });
+
+  catchmentsLoaded = true;
 }
 
 // --- 60 FPS Canvas Downstream Flow Comet Engine ---
