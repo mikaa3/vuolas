@@ -51,11 +51,20 @@ body,
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
 }
 
+.control-rail.collapsed {
+  width: auto;
+  padding: 8px;
+}
+
 .rail-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.control-rail.collapsed .rail-header {
+  margin-bottom: 0;
 }
 
 .eyebrow {
@@ -66,16 +75,15 @@ body,
   margin-bottom: 2px;
 }
 
-.rail-header h1 {
-  font-size: 19px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
 .header-actions {
   display: flex;
   align-items: center;
+  width: 100%;
   gap: 6px;
+}
+
+.header-actions .icon-btn {
+  margin-left: auto;
 }
 
 .pill-btn {

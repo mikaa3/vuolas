@@ -682,11 +682,13 @@ function setupUIControls() {
     });
   });
 
+  const controlRail = document.getElementById("control-rail");
   const railBody = document.getElementById("rail-body");
   const collapseBtn = document.getElementById("btn-collapse");
   collapseBtn.addEventListener("click", () => {
     const hidden = railBody.style.display === "none";
     railBody.style.display = hidden ? "block" : "none";
+    controlRail.classList.toggle("collapsed", !hidden);
     collapseBtn.textContent = hidden ? "−" : "+";
   });
 
