@@ -759,3 +759,61 @@ body,
 .maplibregl-ctrl-attrib-button {
   filter: invert(0.88);
 }
+
+/* Measure Tool Control & Readout Banner */
+.measure-ctrl-btn {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  color: #e2e8f0;
+}
+
+.measure-ctrl-btn.active {
+  background-color: rgba(56, 189, 248, 0.24) !important;
+  color: var(--accent);
+}
+
+.measure-banner {
+  position: absolute;
+  top: 10px;
+  right: 54px;
+  z-index: 25;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-panel);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--text-main);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.measure-banner.open {
+  display: flex;
+}
+
+.measure-total {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.measure-mini-btn {
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.measure-mini-btn:hover {
+  background: rgba(56, 189, 248, 0.18);
+  color: #ffffff;
+}

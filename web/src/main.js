@@ -31,8 +31,41 @@ let showRivers = true;
 let showLakes = true;
 let showCatchments = false;
 let catchmentsLoaded = false;
+let measureActive = false;
+let measureLocked = false;
+let measurePts = [];
+let measureCursorPt = null;
+let measureBtnEl = null;
 let currentPctMatch = 50;
 let currentQExpr = 10;
+
+// --- Distance Measure Control (stacked directly under + / − zoom buttons) ---
+
+class MeasureControl {
+  onAdd() {
+    this._container = document.createElement("div");
+    this._container.className = "maplibregl-ctrl maplibregl-ctrl-group";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "measure-ctrl-btn";
+    btn.title = "Measure distance";
+    btn.setAttribute("aria-label", "Measure distance");
+    btn.innerHTML = `
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/>
+        <path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/>
+      </svg>`;
+    btn.addEventListener("click", () => toggleMeasureMode());
+    measureBtnEl = btn;
+    this._container.appendChild(btn);
+    return this._container;
+  }
+  onRemove() {
+    this._container?.remove();
+  }
+}
+
+map.addControl(new MeasureControl(), "top-right");
 
 // --- MapLibre Style Expressions (top-level ["zoom"] compliant) ---
 
@@ -543,6 +576,7 @@ map.on("load", async () => {
   });
 
   setupInteractions();
+  setupMeasureTool();
   setupSearch();
 
   // Kick off flow animation once initial vector tiles finish rendering
@@ -744,7 +778,220 @@ function setupUIControls() {
     if (e.key === "Escape") {
       infoModal.classList.remove("open");
       metricsModal.classList.remove("open");
+      if (measureActive) toggleMeasureMode(false);
+    } else if (measureActive && e.key === "Backspace" && document.activeElement?.tagName !== "INPUT") {
+      e.preventDefault();
+      undoMeasurePoint();
+    } else if (measureActive && e.key === "Enter") {
+      measureLocked = true;
+      measureCursorPt = null;
+      document.getElementById("hover-tooltip").style.display = "none";
+      updateMeasureLayers();
     }
+  });
+}
+
+function haversineMeters(a, b) {
+  const toRad = Math.PI / 180;
+  const dLat = (b[1] - a[1]) * toRad;
+  const dLon = (b[0] - a[0]) * toRad;
+  const lat1 = a[1] * toRad;
+  const lat2 = b[1] * toRad;
+  const s =
+    Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+
+function pathDistanceMeters(pts) {
+  let sum = 0;
+  for (let i = 1; i < pts.length; i++) {
+    sum += haversineMeters(pts[i - 1], pts[i]);
+  }
+  return sum;
+}
+
+function formatDistance(m) {
+  if (m < 1000) return `${Math.round(m)} m`;
+  if (m < 100000) return `${(m / 1000).toFixed(2)} km`;
+  return `${(m / 1000).toFixed(1)} km`;
+}
+
+function toggleMeasureMode(forceState) {
+  measureActive = typeof forceState === "boolean" ? forceState : !measureActive;
+  measureBtnEl?.classList.toggle("active", measureActive);
+  const banner = document.getElementById("measure-banner");
+  const tooltip = document.getElementById("hover-tooltip");
+
+  if (!measureActive) {
+    measurePts = [];
+    measureCursorPt = null;
+    measureLocked = false;
+    banner.classList.remove("open");
+    tooltip.style.display = "none";
+    map.getCanvas().style.cursor = "";
+    updateMeasureLayers();
+  } else {
+    document.getElementById("detail-drawer").classList.remove("open");
+    measureLocked = false;
+    map.getCanvas().style.cursor = "crosshair";
+    banner.classList.add("open");
+    updateMeasureLayers();
+  }
+}
+
+function undoMeasurePoint() {
+  if (!measurePts.length) return;
+  measurePts.pop();
+  measureLocked = false;
+  updateMeasureLayers();
+}
+
+function updateMeasureLayers() {
+  const banner = document.getElementById("measure-banner");
+  if (measureActive) {
+    if (measurePts.length === 0) {
+      banner.innerHTML = `
+        <span style="color:#cbd5e1">Click map to measure</span>
+        <button class="measure-mini-btn" id="m-close" title="Exit measure">×</button>
+      `;
+    } else {
+      const dist = pathDistanceMeters(measurePts);
+      banner.innerHTML = `
+        <span class="measure-total">${formatDistance(dist)}</span>
+        <span style="color:#94a3b8;font-size:11px;">(${measurePts.length} pt${measurePts.length > 1 ? "s" : ""})</span>
+        <button class="measure-mini-btn" id="m-undo">Undo</button>
+        <button class="measure-mini-btn" id="m-clear">Clear</button>
+        <button class="measure-mini-btn" id="m-close" title="Exit measure">×</button>
+      `;
+      document.getElementById("m-undo").onclick = () => undoMeasurePoint();
+      document.getElementById("m-clear").onclick = () => {
+        measurePts = [];
+        measureCursorPt = null;
+        measureLocked = false;
+        document.getElementById("hover-tooltip").style.display = "none";
+        updateMeasureLayers();
+      };
+    }
+    document.getElementById("m-close").onclick = () => toggleMeasureMode(false);
+  }
+
+  const src = map.getSource("measure-source");
+  if (!src) return;
+
+  const features = [];
+  if (measurePts.length >= 2) {
+    features.push({
+      type: "Feature",
+      properties: { kind: "solid" },
+      geometry: { type: "LineString", coordinates: measurePts },
+    });
+  }
+  if (measureActive && !measureLocked && measurePts.length >= 1 && measureCursorPt) {
+    features.push({
+      type: "Feature",
+      properties: { kind: "preview" },
+      geometry: {
+        type: "LineString",
+        coordinates: [measurePts[measurePts.length - 1], measureCursorPt],
+      },
+    });
+  }
+  for (let i = 0; i < measurePts.length; i++) {
+    features.push({
+      type: "Feature",
+      properties: { kind: "vertex" },
+      geometry: { type: "Point", coordinates: measurePts[i] },
+    });
+  }
+
+  src.setData({ type: "FeatureCollection", features });
+}
+
+function setupMeasureTool() {
+  map.addSource("measure-source", {
+    type: "geojson",
+    data: { type: "FeatureCollection", features: [] },
+  });
+
+  map.addLayer({
+    id: "measure-line",
+    type: "line",
+    source: "measure-source",
+    filter: ["==", ["get", "kind"], "solid"],
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: {
+      "line-color": "#38bdf8",
+      "line-width": 2.6,
+    },
+  });
+
+  map.addLayer({
+    id: "measure-preview",
+    type: "line",
+    source: "measure-source",
+    filter: ["==", ["get", "kind"], "preview"],
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: {
+      "line-color": "#7dd3fc",
+      "line-width": 2,
+      "line-dasharray": [2, 2],
+      "line-opacity": 0.8,
+    },
+  });
+
+  map.addLayer({
+    id: "measure-points",
+    type: "circle",
+    source: "measure-source",
+    filter: ["==", ["get", "kind"], "vertex"],
+    paint: {
+      "circle-radius": 4.5,
+      "circle-color": "#f8fafc",
+      "circle-stroke-color": "#0284c7",
+      "circle-stroke-width": 2,
+    },
+  });
+
+  const tooltip = document.getElementById("hover-tooltip");
+
+  map.on("click", (e) => {
+    if (!measureActive) return;
+    if (measureLocked) {
+      measurePts = [];
+      measureLocked = false;
+    }
+    measurePts.push([e.lngLat.lng, e.lngLat.lat]);
+    updateMeasureLayers();
+  });
+
+  map.on("contextmenu", (e) => {
+    if (!measureActive || measurePts.length < 2) return;
+    e.preventDefault();
+    measureLocked = true;
+    measureCursorPt = null;
+    tooltip.style.display = "none";
+    updateMeasureLayers();
+  });
+
+  map.on("mousemove", (e) => {
+    if (!measureActive) return;
+    map.getCanvas().style.cursor = "crosshair";
+    if (measureLocked || measurePts.length === 0) {
+      tooltip.style.display = "none";
+      return;
+    }
+    measureCursorPt = [e.lngLat.lng, e.lngLat.lat];
+    updateMeasureLayers();
+
+    const segDist = haversineMeters(measurePts[measurePts.length - 1], measureCursorPt);
+    const totalDist = pathDistanceMeters(measurePts) + segDist;
+    tooltip.innerHTML =
+      measurePts.length === 1
+        ? `<strong>${formatDistance(totalDist)}</strong>`
+        : `<strong>${formatDistance(totalDist)}</strong> <span style="color:#94a3b8">(+${formatDistance(segDist)})</span>`;
+    tooltip.style.left = `${e.originalEvent.clientX + 14}px`;
+    tooltip.style.top = `${e.originalEvent.clientY + 14}px`;
+    tooltip.style.display = "block";
   });
 }
 
@@ -752,6 +999,7 @@ function setupInteractions() {
   const tooltip = document.getElementById("hover-tooltip");
 
   function handleHover(e) {
+    if (measureActive) return;
     const feat = e.features?.[0];
     if (!feat || !flowData) {
       tooltip.style.display = "none";
@@ -774,15 +1022,18 @@ function setupInteractions() {
   map.on("mousemove", "rivers-base", handleHover);
   map.on("mousemove", "stations-circle", handleHover);
   map.on("mouseleave", "rivers-base", () => {
+    if (measureActive) return;
     tooltip.style.display = "none";
     map.getCanvas().style.cursor = "";
   });
   map.on("mouseleave", "stations-circle", () => {
+    if (measureActive) return;
     tooltip.style.display = "none";
     map.getCanvas().style.cursor = "";
   });
 
   map.on("click", async (e) => {
+    if (measureActive) return;
     const feats = map.queryRenderedFeatures(e.point, {
       layers: ["stations-circle", "rivers-base"],
     });
