@@ -817,3 +817,14 @@ body,
   background: rgba(56, 189, 248, 0.18);
   color: #ffffff;
 }
+
+/* Geolocate Control Active Dark Glass State */
+.maplibregl-ctrl-group button.maplibregl-ctrl-geolocate-active,
+.maplibregl-ctrl-group button.maplibregl-ctrl-geolocate-background {
+  background-color: rgba(56, 189, 248, 0.22) !important;
+}
+
+.maplibregl-ctrl-group button.maplibregl-ctrl-geolocate-active .maplibregl-ctrl-icon,
+.maplibregl-ctrl-group button.maplibregl-ctrl-geolocate-background .maplibregl-ctrl-icon {
+  filter: none !important;
+}

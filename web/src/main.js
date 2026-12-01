@@ -66,6 +66,14 @@ class MeasureControl {
 }
 
 map.addControl(new MeasureControl(), "top-right");
+map.addControl(
+  new maplibregl.GeolocateControl({
+    positionOptions: { enableHighAccuracy: true },
+    trackUserLocation: true,
+    showAccuracyCircle: true,
+  }),
+  "top-right"
+);
 
 // --- MapLibre Style Expressions (top-level ["zoom"] compliant) ---
 
@@ -1087,7 +1095,7 @@ async function openStationDrawer(pid, reachAreaKm2, isMeasured, reachBasin) {
     </div>
 
     <div class="chart-caption">
-      <span>30-Day Station Discharge (${st.name}: ${st.q} m³/s)</span>
+      <span id="hydro-readout">30-Day Station Discharge (${st.name}: ${st.q} m³/s)</span>
       <span>Median: ${st.p50} m³/s</span>
     </div>
     ${renderHydrographSVG(series, st.p10, st.p50, st.p90)}
@@ -1098,6 +1106,7 @@ async function openStationDrawer(pid, reachAreaKm2, isMeasured, reachBasin) {
   `;
   drawer.classList.add("open");
   document.getElementById("close-drawer").onclick = () => drawer.classList.remove("open");
+  bindHydrographHover(series, st.p10, st.p90, `30-Day Station Discharge (${st.name}: ${st.q} m³/s)`);
 }
 
 function renderHydrographSVG(series, p10, p50, p90) {
@@ -1119,7 +1128,7 @@ function renderHydrographSVG(series, p10, p50, p90) {
   const bandH = Math.max(Number(yBandBot) - Number(yBandTop), 1).toFixed(1);
 
   return `
-    <svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <svg id="hydro-svg" width="100%" height="${h}" viewBox="0 0 ${w} ${h}" style="cursor:crosshair;touch-action:none;">
       <defs>
         <linearGradient id="hydro-fill" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.38" />
@@ -1130,8 +1139,61 @@ function renderHydrographSVG(series, p10, p50, p90) {
       <line x1="0" y1="${yP50}" x2="${w}" y2="${yP50}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4,3" />
       <path d="${areaPath}" fill="url(#hydro-fill)" />
       <path d="${linePath}" fill="none" stroke="#38bdf8" stroke-width="2.2" />
+      <line id="hydro-scrub-line" x1="0" y1="4" x2="0" y2="${h - 4}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="2,2" style="display:none;" />
+      <circle id="hydro-scrub-dot" cx="0" cy="0" r="4" fill="#f8fafc" stroke="#0284c7" stroke-width="2" style="display:none;" />
     </svg>
   `;
+}
+
+function bindHydrographHover(series, p10, p90, defaultLabel) {
+  const svg = document.getElementById("hydro-svg");
+  const line = document.getElementById("hydro-scrub-line");
+  const dot = document.getElementById("hydro-scrub-dot");
+  const readout = document.getElementById("hydro-readout");
+  if (!svg || !series.length) return;
+
+  const w = 330;
+  const h = 92;
+  const vals = series.map((d) => d[1]);
+  const lo = Math.min(...vals, p10) * 0.92;
+  const hi = Math.max(...vals, p90) * 1.08 || 1;
+  const span = Math.max(hi - lo, 0.1);
+  const y = (v) => h - 10 - ((v - lo) / span) * (h - 20);
+  const x = (i) => (i / Math.max(vals.length - 1, 1)) * w;
+
+  function scrubAtClientX(clientX) {
+    const rect = svg.getBoundingClientRect();
+    const rel = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(rect.width, 1)));
+    const idx = Math.round(rel * (series.length - 1));
+    const [dt, qVal] = series[idx];
+    const cx = x(idx).toFixed(1);
+    const cy = y(qVal).toFixed(1);
+
+    line.setAttribute("x1", cx);
+    line.setAttribute("x2", cx);
+    line.style.display = "block";
+    dot.setAttribute("cx", cx);
+    dot.setAttribute("cy", cy);
+    dot.style.display = "block";
+    readout.innerHTML = `<strong style="color:#38bdf8;font-variant-numeric:tabular-nums;">${dt} · ${qVal} m³/s</strong>`;
+  }
+
+  function resetScrub() {
+    line.style.display = "none";
+    dot.style.display = "none";
+    readout.textContent = defaultLabel;
+  }
+
+  svg.addEventListener("mousemove", (e) => scrubAtClientX(e.clientX));
+  svg.addEventListener("mouseleave", resetScrub);
+  svg.addEventListener(
+    "touchmove",
+    (e) => {
+      if (e.touches[0]) scrubAtClientX(e.touches[0].clientX);
+    },
+    { passive: true }
+  );
+  svg.addEventListener("touchend", resetScrub);
 }
 
 function setupSearch() {
