@@ -725,14 +725,18 @@ function setupUIControls() {
   });
 
   const controlRail = document.getElementById("control-rail");
-  const railBody = document.getElementById("rail-body");
+  const openMenuBtn = document.getElementById("btn-open-menu");
   const collapseBtn = document.getElementById("btn-collapse");
-  collapseBtn.addEventListener("click", () => {
-    const hidden = railBody.style.display === "none";
-    railBody.style.display = hidden ? "block" : "none";
-    controlRail.classList.toggle("collapsed", !hidden);
-    collapseBtn.textContent = hidden ? "−" : "+";
-  });
+
+  function setMenuOpen(isOpen) {
+    controlRail.classList.toggle("open", isOpen);
+    controlRail.setAttribute("aria-hidden", String(!isOpen));
+    openMenuBtn.classList.toggle("hidden", isOpen);
+    openMenuBtn.setAttribute("aria-expanded", String(isOpen));
+  }
+
+  openMenuBtn.addEventListener("click", () => setMenuOpen(true));
+  collapseBtn.addEventListener("click", () => setMenuOpen(false));
 
   const infoModal = document.getElementById("info-modal");
   const btnInfo = document.getElementById("btn-info");
@@ -784,9 +788,14 @@ function setupUIControls() {
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      infoModal.classList.remove("open");
-      metricsModal.classList.remove("open");
-      if (measureActive) toggleMeasureMode(false);
+      if (infoModal.classList.contains("open") || metricsModal.classList.contains("open")) {
+        infoModal.classList.remove("open");
+        metricsModal.classList.remove("open");
+      } else if (measureActive) {
+        toggleMeasureMode(false);
+      } else if (controlRail.classList.contains("open")) {
+        setMenuOpen(false);
+      }
     } else if (measureActive && e.key === "Backspace" && document.activeElement?.tagName !== "INPUT") {
       e.preventDefault();
       undoMeasurePoint();
